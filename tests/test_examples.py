@@ -1,3 +1,4 @@
+import json
 import pathlib
 import pytest
 import tempfile
@@ -41,7 +42,7 @@ def run_case(case: pathlib.Path, cwd: pathlib.Path, useDir: bool):
     assert export.exists()
 
     print("--- Trace")
-    assert traceCommand(profiling, trace, unit, None, False) == 0
+    assert traceCommand(profiling, trace, None, None, False) == 0
     assert trace.exists()
 
     print("--- Perfetto trace")
@@ -107,3 +108,28 @@ def test_analyze_no_participant_with_outfile_errors():
         assert mergeCommand([case], profiling, True) == 0
         result = analyzeCommand(profiling, None, "advance", cwd / "out.csv", "us")
         assert result == 1
+
+
+@pytest.mark.parametrize("ranks", [None, [0], [1]])
+def test_trace_rank_tracks(tmp_path, ranks):
+    case = pathlib.Path(__file__).parent / "cases" / "parallel-json"
+    profiling = tmp_path / "profiling.db"
+    trace = tmp_path / "trace.json"
+    assert mergeCommand([case], profiling, True) == 0
+    assert traceCommand(profiling, trace, ranks, None, False) == 0
+
+    events = json.loads(trace.read_bytes())["traceEvents"]
+    participants = {e["pid"] for e in events if e["name"] == "process_name"}
+    threads = {
+        (e["pid"], e["tid"]): e["args"]["name"]
+        for e in events
+        if e["name"] == "thread_name"
+    }
+    labels = ["Primary (0)", "Secondary (1)"]
+    assert len(participants) == 2
+    assert threads == {
+        (pid, rank + 1): labels[rank]
+        for pid in participants
+        for rank in (ranks or [0, 1])
+    }
+    assert {(e["pid"], e["tid"]) for e in events if e["ph"] == "X"} == set(threads)

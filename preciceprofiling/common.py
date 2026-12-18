@@ -57,12 +57,17 @@ class Run:
         else:
             self._cur.execute(rankQuery)
 
+        # Perfetto treats tid 0 as the process ID, which can merge the primary
+        # rank with a secondary rank. Keep rank labels and filters zero-based.
+        def thread_id(rank):
+            return rank + 1
+
         events += [
             {
                 "name": "thread_name",
                 "ph": "M",
                 "pid": pid,
-                "tid": rank,
+                "tid": thread_id(rank),
                 "args": {
                     "name": ("Primary (0)" if rank == 0 else f"Secondary ({rank})")
                 },
@@ -85,12 +90,12 @@ class Run:
                 "cat": "Solver" if name.startswith("solver") else "preCICE",
                 "ph": "X",  # complete event
                 "pid": pid,
-                "tid": tid,
+                "tid": thread_id(rank),
                 "ts": ts,
                 "dur": dur,
                 "args": {} if not data else json.loads(data),
             }
-            for name, pid, tid, ts, dur, data in self._cur
+            for name, pid, rank, ts, dur, data in self._cur
         ]
 
         return {"traceEvents": events}
